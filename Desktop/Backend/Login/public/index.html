@@ -1,0 +1,145 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <title>Chat App</title>
+
+  <style>
+    .cursor {
+      position: fixed;
+      z-index: 9999;
+      pointer-events: none;
+      display: flex;
+      align-items: center;
+    }
+
+    .cursor-dot {
+      width: 8px;
+      height: 8px;
+      background: red;
+      border-radius: 50%;
+    }
+
+    .cursor-name {
+      margin-left: 6px;
+      background: black;
+      color: white;
+      font-size: 12px;
+      padding: 2px 6px;
+      border-radius: 4px;
+    }
+  </style>
+</head>
+
+<body>
+
+<h2>Chat App</h2>
+
+<input id="room" placeholder="Room ID" />
+<button id="join">Join Room</button>
+
+<ul id="messages"></ul>
+
+<input id="msg" placeholder="Message" />
+<button id="send">Send</button>
+
+<script src="/socket.io/socket.io.js"></script>
+
+<script>
+  const token = prompt("Paste JWT token");
+
+  const socket = io("http://localhost:8000", {
+    auth: { token }
+  });
+
+  const messages = document.getElementById("messages");
+  const msgInput = document.getElementById("msg");
+  const roomInput = document.getElementById("room");
+
+  let roomId = "";
+
+  // JOIN ROOM
+  document.getElementById("join").onclick = () => {
+    roomId = roomInput.value.trim();
+    if (!roomId) return alert("Enter room name");
+
+    socket.emit("join-room", { roomId });
+  };
+
+  // SEND MESSAGE
+  document.getElementById("send").onclick = () => {
+    const message = msgInput.value.trim();
+    if (!roomId) return alert("Join a room first");
+    if (!message) return;
+
+    socket.emit("send-message", { roomId, message });
+    msgInput.value = "";
+  };
+
+  socket.on("chat-history", (history) => {
+    messages.innerHTML = "";
+    history.forEach((msg) => {
+      const li = document.createElement("li");
+      li.textContent = `${msg.sender}: ${msg.message}`;
+      messages.appendChild(li);
+    });
+  });
+
+  socket.on("receive-message", (data) => {
+    const li = document.createElement("li");
+    li.textContent = `${data.sender}: ${data.message}`;
+    messages.appendChild(li);
+  });
+
+  socket.on("user-joined", (data) => {
+    const li = document.createElement("li");
+    li.style.color = "green";
+    li.textContent = data.message;
+    messages.appendChild(li);
+  });
+
+ 
+  const cursors = {};
+  let lastEmit = 0;
+
+  document.addEventListener("mousemove", (e) => {
+    if (!roomId) return;
+
+    const now = Date.now();
+    if (now - lastEmit < 30) return;
+    lastEmit = now;
+
+    socket.emit("cursor-move", {
+      roomId,
+      x: e.clientX,
+      y: e.clientY
+    });
+  });
+
+  socket.on("cursor-update", ({ x, y, username, socketId }) => {
+    let cursor = cursors[socketId];
+
+    if (!cursor) {
+      cursor = document.createElement("div");
+      cursor.className = "cursor";
+      cursor.innerHTML = `
+        <div class="cursor-dot"></div>
+        <div class="cursor-name">${username}</div>
+      `;
+      document.body.appendChild(cursor);
+      cursors[socketId] = cursor;
+    }
+
+    cursor.style.left = x + "px";
+    cursor.style.top = y + "px";
+  });
+
+  socket.on("cursor-remove", ({ socketId }) => {
+    if (cursors[socketId]) {
+      cursors[socketId].remove();
+      delete cursors[socketId];
+    }
+  });
+</script>
+
+</body>
+</html>
